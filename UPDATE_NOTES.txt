@@ -1,0 +1,2 @@
+Copy these files into your project root, keeping the same folders (overwrite).
+Backend: restart `npm run dev`. Frontend: Vite hot-reloads (or restart `npm run dev` in frontend-src).

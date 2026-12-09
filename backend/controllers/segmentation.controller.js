@@ -6,7 +6,10 @@
  */
 
 const Groq = require('groq-sdk');
-const pdfjs = require('pdfjs-dist');
+// pdfjs-dist v4 is ESM-only: load the Node-friendly "legacy" build via dynamic import.
+let _pdfjs;
+const getPdfjs = async () =>
+  (_pdfjs ??= await import('pdfjs-dist/legacy/build/pdf.mjs'));
 const { supabase } = require('../config/supabase');
 const { makeGroqCall } = require('../services/groqkeymanager.service');
 
@@ -18,10 +21,12 @@ function getGroq(apiKey) {
 
 async function extractPDFText(pdfBuffer) {
   try {
-    pdfjs.GlobalWorkerOptions.workerSrc =
-      require('pdfjs-dist/legacy/build/pdf.worker.min.js');
-
-    const pdf = await pdfjs.getDocument({ data: pdfBuffer }).promise;
+    const pdfjs = await getPdfjs();
+    // pdfjs v4 rejects Node Buffers — it needs a plain Uint8Array.
+    const pdf = await pdfjs.getDocument({
+      data: new Uint8Array(pdfBuffer),
+      useSystemFonts: true,
+    }).promise;
     const pageCount = pdf.numPages;
     const pages = [];
     let fullText = '';
@@ -230,7 +235,8 @@ async function getExistingSegments(pdfId, userId) {
 
 async function segmentPDFEndpoint(req, res) {
   try {
-    const { pdfId, userId } = req.body;
+    const { pdfId } = req.body;
+    const userId = req.user.id;
 
     if (!pdfId || !userId) {
       return res.status(400).json({ success: false, error: 'Missing required fields', required: ['pdfId', 'userId'] });
@@ -382,7 +388,8 @@ async function deleteSegmentsEndpoint(req, res) {
 
 async function chatWithSegmentEndpoint(req, res) {
   try {
-    const { question, segmentTitle, segmentContent, documentTitle, userId } = req.body;
+    const { question, segmentTitle, segmentContent, documentTitle } = req.body;
+    const userId = req.user.id;
 
     if (!question || !segmentTitle) {
       return res.status(400).json({ success: false, error: 'Missing required fields', required: ['question', 'segmentTitle'] });
@@ -431,8 +438,9 @@ async function generateMicrotaskEndpoint(req, res) {
   try {
     const {
       segmentTitle, segmentContent, documentTitle,
-      taskType = 'auto', count = 1, previousQuestions = [], userId,
+      taskType = 'auto', count = 1, previousQuestions = [],
     } = req.body;
+    const userId = req.user.id;
 
     if (!segmentTitle || !segmentContent) {
       return res.status(400).json({ success: false, error: 'Missing required fields', required: ['segmentTitle', 'segmentContent'] });
@@ -520,7 +528,8 @@ For essay:
 
 async function evaluateMicrotaskEndpoint(req, res) {
   try {
-    const { task, userAnswer, segmentTitle, segmentContent, userId } = req.body;
+    const { task, userAnswer, segmentTitle, segmentContent } = req.body;
+    const userId = req.user.id;
 
     if (!task || userAnswer === undefined || userAnswer === null) {
       return res.status(400).json({ success: false, error: 'Missing required fields', required: ['task', 'userAnswer'] });

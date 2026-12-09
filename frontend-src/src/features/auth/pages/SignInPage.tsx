@@ -1,5 +1,5 @@
 import React from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { Logo } from '../components/Logo';
 import { SignInForm } from '../components/SignInForm';
 import type { SignInFormData } from '../types';
@@ -8,6 +8,8 @@ import { useAuth } from '../../../shared/contexts/AuthContext';
 
 export const SignInPage: React.FC = () => {
   const navigate = useNavigate();
+  const location = useLocation();
+  const notice = (location.state as { notice?: string } | null)?.notice;
   const { login } = useAuth();
   const [isLoading, setIsLoading] = React.useState(false);
   const [error, setError] = React.useState<string | undefined>(undefined);
@@ -15,12 +17,18 @@ export const SignInPage: React.FC = () => {
   const handleSignIn = async (data: SignInFormData) => {
     setIsLoading(true);
     setError(undefined);
-    const result = await login(data.email, data.password);
-    setIsLoading(false);
-    if (result.success) {
-      navigate('/dashboard');
-    } else {
-      setError(result.error ?? 'Sign in failed. Please try again.');
+    try {
+      const result = await login(data.email, data.password);
+      if (result.success) {
+        navigate('/dashboard', { replace: true });
+      } else {
+        setError(result.error ?? 'Sign in failed. Please try again.');
+      }
+    } catch (err) {
+      console.error('Sign in error:', err);
+      setError('Something went wrong while signing in. Please try again.');
+    } finally {
+      setIsLoading(false);
     }
   };
 
@@ -42,6 +50,9 @@ export const SignInPage: React.FC = () => {
               Turn reading into progress.
             </p>
           </div>
+          {notice && !error && (
+            <p className="text-sm text-green-600 dark:text-green-400 text-center mb-4">{notice}</p>
+          )}
           {error && (
             <p className="text-sm text-red-500 text-center mb-4">{error}</p>
           )}

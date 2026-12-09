@@ -25,7 +25,8 @@ const { supabase } = require('../config/supabase');
  */
 async function saveProgressEndpoint(req, res) {
   try {
-    const { pdfId, userId, completedIds } = req.body;
+    const { pdfId, completedIds } = req.body;
+    const userId = req.user.id;
 
     if (!pdfId || !userId || !Array.isArray(completedIds)) {
       return res.status(400).json({
@@ -82,7 +83,7 @@ async function saveProgressEndpoint(req, res) {
 async function getProgressEndpoint(req, res) {
   try {
     const { pdfId }  = req.params;
-    const { userId } = req.query;
+    const userId = req.user.id;
 
     if (!pdfId || !userId) {
       return res.status(400).json({
@@ -131,7 +132,7 @@ async function getProgressEndpoint(req, res) {
  */
 async function getAllProgressEndpoint(req, res) {
   try {
-    const { userId } = req.query;
+    const userId = req.user.id;
 
     if (!userId) {
       return res.status(400).json({ success:false, error:'Missing userId query param' });

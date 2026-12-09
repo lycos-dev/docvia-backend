@@ -51,11 +51,35 @@ if (process.env.SUPABASE_SERVICE_ROLE_KEY) {
   );
 }
 
-// Test connection function
+// Reject a promise that takes too long, so a request can never hang forever
+// (e.g. paused project, dead SMTP provider, network stall).
+function withTimeout(promise, ms = 20000, label = 'Supabase request') {
+  let timer;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      const err = new Error(`${label} timed out after ${ms / 1000}s`);
+      err.code = 'ETIMEOUT';
+      reject(err);
+    }, ms);
+  });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
+
+// Real connectivity test — getSession() with persistSession:false never touches
+// the network, so it always "succeeds" even when the project is paused.
 async function testConnection() {
   try {
-    const { data, error } = await supabase.auth.getSession();
-    if (error) throw error;
+    const r = await withTimeout(
+      fetch(`${process.env.SUPABASE_URL}/auth/v1/health`, {
+        headers: { apikey: process.env.SUPABASE_ANON_KEY },
+      }),
+      10000,
+      'Supabase health check'
+    );
+    const type = r.headers.get('content-type') || '';
+    if (!r.ok || !type.includes('json')) {
+      throw new Error(`HTTP ${r.status} (${type || 'no content-type'}) — is the project paused?`);
+    }
     console.log('✅ Supabase connection successful!');
     return true;
   } catch (error) {
@@ -64,4 +88,4 @@ async function testConnection() {
   }
 }
 
-module.exports = { supabase, supabaseAdmin, testConnection };
+module.exports = { supabase, supabaseAdmin, testConnection, withTimeout };

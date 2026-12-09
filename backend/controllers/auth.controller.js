@@ -1,7 +1,14 @@
-const { supabase } = require('../config/supabase');
+const { supabase, withTimeout } = require('../config/supabase');
 const { assignKeyToUser } = require('../services/groqkeymanager.service');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
+
+const isTimeout = (e) => e && (e.code === 'ETIMEOUT' || /timed out/i.test(e.message || ''));
+const timeoutResponse = (res) =>
+  res.status(504).json({
+    success: false,
+    error: 'The authentication service took too long to respond. Please try again in a moment.'
+  });
 
 /**
  * Generate JWT token for authenticated user
@@ -61,16 +68,20 @@ const register = async (req, res) => {
     }
 
     // Register user with Supabase Auth
-    const { data, error } = await supabase.auth.signUp({
-      email,
-      password,
-      options: {
-        data: {
-          username,
-          created_at: new Date().toISOString()
+    const { data, error } = await withTimeout(
+      supabase.auth.signUp({
+        email,
+        password,
+        options: {
+          data: {
+            username,
+            created_at: new Date().toISOString()
+          }
         }
-      }
-    });
+      }),
+      25000,
+      'Supabase signUp'
+    );
 
     if (error) {
       console.error('Supabase registration error:', error);
@@ -90,6 +101,13 @@ const register = async (req, res) => {
         });
       }
       
+      if (/sending (confirmation|magic link|recovery)? ?email|smtp/i.test(error.message)) {
+        return res.status(502).json({
+          success: false,
+          error: 'Could not send the confirmation email. In Supabase, check Authentication > Emails (SMTP settings), or turn off "Confirm email" while developing.'
+        });
+      }
+
       if (error.message.includes('Invalid API key')) {
         return res.status(500).json({
           success: false,
@@ -103,8 +121,31 @@ const register = async (req, res) => {
       });
     }
 
-    // Assign a Groq key to the new user
-    await assignKeyToUser(data.user.id);
+    if (!data.user) {
+      return res.status(500).json({
+        success: false,
+        error: 'Registration did not return a user. Please try again.'
+      });
+    }
+
+    // Supabase returns an obfuscated user with NO identities when the email is
+    // already registered (to prevent account enumeration).
+    if (Array.isArray(data.user.identities) && data.user.identities.length === 0) {
+      return res.status(400).json({
+        success: false,
+        error: 'This email is already registered. Please login instead.'
+      });
+    }
+
+    // Assign a Groq key in the background — a slow/failed DB write must never
+    // block or break account creation.
+    assignKeyToUser(data.user.id).catch((e) =>
+      console.error('[register] assignKeyToUser failed:', e.message)
+    );
+
+    // When "Confirm email" is enabled in Supabase there is no session yet and
+    // the user cannot log in until they click the link in their inbox.
+    const needsEmailConfirmation = !data.session;
 
     const resolvedUsername =
       data.user.user_metadata?.username || username;
@@ -114,7 +155,10 @@ const register = async (req, res) => {
 
     return res.status(201).json({
       success: true,
-      message: 'User registered successfully!',
+      message: needsEmailConfirmation
+        ? 'Account created! Check your email to confirm your address, then sign in.'
+        : 'User registered successfully!',
+      needsEmailConfirmation,
       data: {
         user: {
           id: data.user.id,
@@ -127,6 +171,7 @@ const register = async (req, res) => {
     });
   } catch (error) {
     console.error('Registration error:', error);
+    if (isTimeout(error)) return timeoutResponse(res);
     return res.status(500).json({
       success: false,
       error: 'Registration failed. Please try again.'
@@ -151,10 +196,11 @@ const login = async (req, res) => {
     }
 
     // Sign in with Supabase
-    const { data, error } = await supabase.auth.signInWithPassword({
-      email,
-      password
-    });
+    const { data, error } = await withTimeout(
+      supabase.auth.signInWithPassword({ email, password }),
+      25000,
+      'Supabase signIn'
+    );
 
     if (error) {
       console.error('Supabase login error:', error);
@@ -166,6 +212,13 @@ const login = async (req, res) => {
         });
       }
       
+      if (/email not confirmed/i.test(error.message)) {
+        return res.status(403).json({
+          success: false,
+          error: 'Please confirm your email first — check your inbox for the confirmation link.'
+        });
+      }
+
       if (error.message.includes('Email rate limit exceeded')) {
         return res.status(429).json({
           success: false,
@@ -206,6 +259,7 @@ const login = async (req, res) => {
     });
   } catch (error) {
     console.error('Login error:', error);
+    if (isTimeout(error)) return timeoutResponse(res);
     return res.status(500).json({
       success: false,
       error: 'Login failed. Please try again.'
@@ -326,7 +380,7 @@ const resetPassword = async (req, res) => {
     console.log('📊 Response status:', response.status);
 
     if (!response.ok) {
-      const errorData = await response.json();
+      const errorData = await response.json().catch(() => ({}));
       console.error('❌ API error response:', errorData);
       return res.status(400).json({
         success: false,
@@ -492,16 +546,8 @@ const getProfile = async (req, res) => {
  */
 const logout = async (req, res) => {
   try {
-    // Sign out from Supabase
-    const { error } = await supabase.auth.signOut();
-
-    if (error) {
-      return res.status(500).json({
-        success: false,
-        error: 'Logout failed.'
-      });
-    }
-
+    // Sessions are our own stateless JWTs — the client simply discards its token.
+    // (signOut() on the shared server-side client has no session to end.)
     return res.status(200).json({
       success: true,
       message: 'Logout successful!'

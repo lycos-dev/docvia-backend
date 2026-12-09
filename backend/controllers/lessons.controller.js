@@ -166,7 +166,8 @@ function formatResponse(row) {
 // ─── ENDPOINT: GENERATE LESSONS ───────────────────────────────────────────────
 
 async function generateLessonsEndpoint(req, res) {
-  const { pdfId, userId } = req.body;
+  const { pdfId } = req.body;
+  const userId = req.user.id; // never trust a client-supplied userId
 
   if (!pdfId || !userId) {
     return res.status(400).json({
@@ -241,7 +242,7 @@ async function generateLessonsEndpoint(req, res) {
 
 async function getLessonsEndpoint(req, res) {
   const { pdfId } = req.params;
-  const userId    = req.query.userId;
+  const userId    = req.user.id;
 
   if (!userId) {
     return res.status(400).json({ success: false, error: 'userId query param required' });
@@ -266,7 +267,7 @@ async function getLessonsEndpoint(req, res) {
 
 async function deleteLessonsEndpoint(req, res) {
   const { pdfId } = req.params;
-  const userId    = req.query.userId;
+  const userId    = req.user.id;
 
   if (!userId) {
     return res.status(400).json({ success: false, error: 'userId query param required' });
@@ -289,7 +290,8 @@ async function deleteLessonsEndpoint(req, res) {
 // ─── ENDPOINT: DEEP EXPLAIN ───────────────────────────────────────────────────
 
 async function deepExplainEndpoint(req, res) {
-  const { title, explanation, key_points, documentTitle, userId } = req.body;
+  const { title, explanation, key_points, documentTitle } = req.body;
+  const userId = req.user.id;
 
   if (!title || !explanation) {
     return res.status(400).json({ success: false, error: 'Missing required fields', required: ['title', 'explanation'] });

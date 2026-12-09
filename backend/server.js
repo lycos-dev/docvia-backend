@@ -1,6 +1,7 @@
 const express = require('express');
 const cors = require('cors');
 const path = require('path');
+const fs = require('fs');
 const net = require('net');
 const { execSync } = require('child_process');
 const pdfRoutes = require('./routes/pdf.routes');
@@ -23,8 +24,14 @@ app.use(cors()); // Enable CORS for all routes
 app.use(express.json()); // Parse JSON request bodies
 app.use(express.urlencoded({ extended: true })); // Parse URL-encoded bodies
 
-// Serve static files from frontend directory
-app.use(express.static(path.join(__dirname, '../frontend')));
+// Serve the built frontend from whichever folder exists on this machine:
+// the original ../frontend (your existing build) first, then frontend-src/dist.
+// In development the Vite dev server (port 5173) serves the UI and proxies /api here.
+const FRONTEND_DIR = [
+  path.join(__dirname, '../frontend'),
+  path.join(__dirname, '../frontend-src/dist'),
+].find((dir) => fs.existsSync(path.join(dir, 'index.html')));
+if (FRONTEND_DIR) app.use(express.static(FRONTEND_DIR));
 
 // Request logging middleware (for debugging)
 app.use((req, res, next) => {
@@ -64,12 +71,12 @@ app.get('/api', (req, res) => {
 
 // Serve index.html for all non-API routes (SPA support)
 app.get('*', (req, res) => {
-  if (!req.path.startsWith('/api')) {
-    res.sendFile(path.join(__dirname, '../frontend/index.html'));
+  if (!req.path.startsWith('/api') && FRONTEND_DIR) {
+    res.sendFile(path.join(FRONTEND_DIR, 'index.html'));
   } else {
     res.status(404).json({
       success: false,
-      error: 'API endpoint not found'
+      error: FRONTEND_DIR ? 'API endpoint not found' : 'No built frontend found. Open the app at http://localhost:5173 (run `npm run dev` inside frontend-src).'
     });
   }
 });

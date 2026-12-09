@@ -12,12 +12,25 @@ export const SignUpPage: React.FC = () => {
   const handleSignUp = async (data: SignUpFormData) => {
     setIsLoading(true);
     setError(undefined);
-    const result = await authService.register(data.email, data.password, data.username);
-    setIsLoading(false);
-    if (result.success) {
-      navigate('/signin');
-    } else {
-      setError(result.error ?? 'Registration failed. Please try again.');
+    try {
+      const result = await authService.register(data.email, data.password, data.username);
+      if (result.success) {
+        navigate('/signin', {
+          replace: true,
+          state: {
+            notice: result.needsEmailConfirmation
+              ? 'Account created! Check your email to confirm your address, then sign in.'
+              : 'Account created! Please sign in.',
+          },
+        });
+      } else {
+        setError(result.error ?? 'Registration failed. Please try again.');
+      }
+    } catch (err) {
+      console.error('Sign up error:', err);
+      setError('Something went wrong while creating your account. Please try again.');
+    } finally {
+      setIsLoading(false);
     }
   };
 

@@ -18,6 +18,7 @@ export interface AuthResult {
   };
   message?: string;
   error?: string;
+  needsEmailConfirmation?: boolean;
 }
 
 export interface SimpleResult {
@@ -37,12 +38,39 @@ async function safeJson<T>(res: Response, fallback: T): Promise<T> {
   }
 }
 
+const REQUEST_TIMEOUT_MS = 30_000;
+
+// A Response-like object for failures where no HTTP response exists at all
+// (backend down, network error, timeout) so callers always get a result and
+// loading spinners can never get stuck.
+function failureResponse(message: string): Response {
+  return new Response(JSON.stringify({ success: false, error: message }), {
+    status: 599,
+    headers: { 'Content-Type': 'application/json' },
+  });
+}
+
+async function fetchWithTimeout(url: string, init: RequestInit): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } catch (err) {
+    if ((err as Error)?.name === 'AbortError') {
+      return failureResponse('The server took too long to respond. Please try again.');
+    }
+    return failureResponse('Cannot reach the server. Make sure the backend is running.');
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function apiPost(
   path: string,
   body: Record<string, unknown>,
   token?: string
 ): Promise<Response> {
-  return fetch(`${BASE}${path}`, {
+  return fetchWithTimeout(`${BASE}${path}`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -53,7 +81,7 @@ async function apiPost(
 }
 
 async function apiGet(path: string, token: string): Promise<Response> {
-  return fetch(`${BASE}${path}`, {
+  return fetchWithTimeout(`${BASE}${path}`, {
     headers: { Authorization: `Bearer ${token}` },
   });
 }
